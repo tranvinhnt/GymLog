@@ -1,0 +1,22 @@
+# Render Blueprint — Infrastructure as Code
+# https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: gymlog
+    runtime: node
+    plan: free
+    buildCommand: |
+      npm --prefix frontend install &&
+      npm --prefix backend install &&
+      npm --prefix frontend run build &&
+      npm --prefix backend run build
+    startCommand: cd backend && NODE_ENV=production node dist/server.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /data
+    disk:
+      name: gymlog-data
+      mountPath: /data
+      sizeGB: 1

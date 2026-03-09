@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --color-gym-bg: #0A0A0B;
+  --color-gym-surface: #18181B;
+  --color-gym-surfaceHover: #27272A;
+  --color-gym-border: #3F3F46;
+  --color-gym-primary: #EC4899;
+  --color-gym-primaryHover: #DB2777;
+  --color-gym-text: #F4F4F5;
+  --color-gym-textMuted: #A1A1AA;
+  --color-gym-danger: #EF4444;
+
+  --font-sans: 'Inter', system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-gym-bg);
+    color: var(--color-gym-text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-family: var(--font-sans);
+  }
+  
+  ::selection {
+    background-color: color-mix(in srgb, var(--color-gym-primary) 30%, transparent);
+  }
+}
+
+/* Custom scrollbar for modern feel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background-color: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--color-gym-border);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-gym-textMuted);
+}
+
+/* Hide number input spinners */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
