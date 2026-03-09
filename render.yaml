@@ -16,7 +16,4 @@ services:
         value: production
       - key: DATA_DIR
         value: /data
-    disk:
-      name: gymlog-data
-      mountPath: /data
-      sizeGB: 1
+ 
