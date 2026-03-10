@@ -1,10 +1,23 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
+import fs from 'fs';
 import db from './db';
 import { v4 as uuidv4 } from 'uuid';
 
-const EXERCISE_DB_BASE = 'https://exercisedbv2.ascendapi.com/api/v1';
+const EXERCISE_DATA_PATH = path.join(__dirname, 'data', 'exercises.json');
+let localExercises: any[] = [];
+
+try {
+  if (fs.existsSync(EXERCISE_DATA_PATH)) {
+    localExercises = JSON.parse(fs.readFileSync(EXERCISE_DATA_PATH, 'utf-8'));
+    console.log(`Loaded ${localExercises.length} exercises from local database.`);
+  }
+} catch (err) {
+  console.error('Failed to load local exercises:', err);
+}
+
+const GITHUB_IMAGE_BASE = 'https://github.com/yuhonas/free-exercise-db/raw/main/exercises';
 
 const app = express();
 const port = parseInt(process.env.PORT || '3000', 10);
@@ -19,57 +32,83 @@ if (isProduction) {
   app.use(express.static(frontendDist));
 }
 
-// ── ExerciseDB Proxy Endpoints ──────────────────────────────────────────
+// ── Local Exercise DB Endpoints ──────────────────────────────────────────
 
 // Search exercises by name (fuzzy)
-app.get('/api/exercises/search', async (req, res) => {
-  try {
-    const { query = '', bodyParts, equipments, limit = '10', after } = req.query;
-    const params = new URLSearchParams();
-    if (query) params.set('name', query as string);
-    if (bodyParts) params.set('bodyParts', bodyParts as string);
-    if (equipments) params.set('equipments', equipments as string);
-    params.set('limit', String(Math.min(Number(limit), 25)));
-    if (after) params.set('after', after as string);
+app.get('/api/exercises/search', (req, res) => {
+  const { query = '', bodyParts, equipments, limit = '10', after } = req.query;
+  
+  let filtered = localExercises;
 
-    const response = await fetch(`${EXERCISE_DB_BASE}/exercises?${params.toString()}`);
-    if (!response.ok) {
-      const text = await response.text();
-      console.error('ExerciseDB error:', response.status, text);
-      return res.status(response.status).json({ error: 'ExerciseDB API error' });
-    }
-    const data = await response.json();
-    res.json(data);
-  } catch (err) {
-    console.error('ExerciseDB proxy error:', err);
-    res.status(500).json({ error: 'Failed to fetch from ExerciseDB' });
+  // Filter by name (fuzzy)
+  if (query) {
+    const q = (query as string).toLowerCase();
+    filtered = filtered.filter(ex => ex.name.toLowerCase().includes(q));
   }
+
+  // Filter by body parts (primaryMuscles in local db)
+  if (bodyParts) {
+    const parts = (bodyParts as string).toLowerCase().split(',');
+    filtered = filtered.filter(ex => 
+      ex.primaryMuscles.some((m: string) => parts.includes(m.toLowerCase()))
+    );
+  }
+
+  // Filter by equipment
+  if (equipments) {
+    const eqs = (equipments as string).toLowerCase().split(',');
+    filtered = filtered.filter(ex => 
+      eqs.includes(ex.equipment?.toLowerCase() || '')
+    );
+  }
+
+  // Map to frontend schema
+  const mapped = filtered.map(ex => ({
+    exerciseId: ex.id,
+    name: ex.name,
+    bodyParts: ex.primaryMuscles,
+    equipments: [ex.equipment].filter(Boolean),
+    targetMuscles: ex.primaryMuscles,
+    secondaryMuscles: ex.secondaryMuscles,
+    imageUrl: ex.images && ex.images.length > 0 
+      ? `${GITHUB_IMAGE_BASE}/${encodeURIComponent(ex.id)}/0.jpg`
+      : null,
+    keywords: []
+  }));
+
+  // Pagination (simple offset for local)
+  const limitNum = Math.min(Number(limit), 25);
+  const startIdx = after ? mapped.findIndex(m => m.exerciseId === after) + 1 : 0;
+  const results = mapped.slice(startIdx, startIdx + limitNum);
+  const lastItemAt = results.length > 0 ? results[results.length - 1].exerciseId : null;
+  const nextCursor = (startIdx + results.length < mapped.length) ? lastItemAt : null;
+
+  res.json({
+    success: true,
+    data: {
+      exercises: results,
+      nextCursor: nextCursor,
+      totalResults: mapped.length
+    }
+  });
 });
 
 // Get all body parts for filter options
-app.get('/api/exercises/bodyparts', async (_req, res) => {
-  try {
-    const response = await fetch(`${EXERCISE_DB_BASE}/bodyparts`);
-    if (!response.ok) return res.status(response.status).json({ error: 'ExerciseDB API error' });
-    const data = await response.json();
-    res.json(data);
-  } catch (err) {
-    console.error('ExerciseDB bodyparts error:', err);
-    res.status(500).json({ error: 'Failed to fetch body parts' });
-  }
+app.get('/api/exercises/bodyparts', (_req, res) => {
+  const parts = new Set<string>();
+  localExercises.forEach(ex => {
+    ex.primaryMuscles.forEach((m: string) => parts.add(m));
+  });
+  res.json({ success: true, data: Array.from(parts).sort() });
 });
 
 // Get all equipment types for filter options
-app.get('/api/exercises/equipments', async (_req, res) => {
-  try {
-    const response = await fetch(`${EXERCISE_DB_BASE}/equipments`);
-    if (!response.ok) return res.status(response.status).json({ error: 'ExerciseDB API error' });
-    const data = await response.json();
-    res.json(data);
-  } catch (err) {
-    console.error('ExerciseDB equipments error:', err);
-    res.status(500).json({ error: 'Failed to fetch equipment' });
-  }
+app.get('/api/exercises/equipments', (_req, res) => {
+  const eqs = new Set<string>();
+  localExercises.forEach(ex => {
+    if (ex.equipment) eqs.add(ex.equipment);
+  });
+  res.json({ success: true, data: Array.from(eqs).sort() });
 });
 
 // 2. Get All Workouts (History List)
